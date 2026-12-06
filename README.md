@@ -26,3 +26,7 @@ On Linux or macOS, use `:` instead of `;` in the classpath.
 - `R`: restart after game over
 
 If Ollama is offline, the game still works in instinct mode.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
