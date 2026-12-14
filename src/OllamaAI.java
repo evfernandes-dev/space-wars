@@ -5,9 +5,8 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 /**
  * Conversa com o Ollama de um jeito bem simples.
@@ -22,28 +21,26 @@ public class OllamaAI {
 
     // Troque o modelo aqui se quiser outro (ex.: "qwen2.5:3b")
     public static final String MODELO = "llama3.2:1b";
+    private static final Pattern CAMPO = Pattern.compile("[{,]\\s*\"response\"\\s*:\\s*\"");
 
-    private static final String URL = "http://localhost:11434/api/generate";
-    private static final int TIMEOUT_SEGUNDOS = 12;
-
+    private final URI url;
+    private final Duration timeout;
     private final HttpClient cliente;
-    private final ExecutorService executor;
     private final Random sorteio;
 
     private volatile boolean ocupado;
     private volatile Boolean online;
 
     public OllamaAI() {
+        this(URI.create("http://localhost:11434/api/generate"), Duration.ofSeconds(12));
+    }
+
+    OllamaAI(URI url, Duration timeout) {
+        this.url = url;
+        this.timeout = timeout;
         this.cliente = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(2))
                 .build();
-
-        // Uma única thread trabalhando em segundo plano
-        this.executor = Executors.newSingleThreadExecutor(tarefa -> {
-            Thread thread = new Thread(tarefa, "ollama");
-            thread.setDaemon(true);
-            return thread;
-        });
 
         this.sorteio = new Random();
     }
@@ -62,34 +59,13 @@ public class OllamaAI {
      * Retorna null (dentro do future) se já tiver chamada em andamento,
      * se estourar o tempo ou se der erro.
      */
-    public CompletableFuture<String> gerarAsync(String prompt, double temperatura, int maxTokens) {
-
-        synchronized (this) {
-            if (ocupado) {
-                return CompletableFuture.completedFuture(null);
-            }
-
-            ocupado = true;
+    public synchronized CompletableFuture<String> gerarAsync(
+            String prompt, double temperatura, int maxTokens) {
+        if (ocupado) {
+            return CompletableFuture.completedFuture(null);
         }
 
-        CompletableFuture<String> futuro = CompletableFuture
-                .supplyAsync(() -> chamar(prompt, temperatura, maxTokens), executor)
-                .orTimeout(TIMEOUT_SEGUNDOS, TimeUnit.SECONDS)
-                .exceptionally(erro -> "")
-                .thenApply(texto -> texto == null || texto.isBlank() ? null : texto.trim());
-
-        // Quando terminar (bem ou mal), libera para a próxima pergunta
-        futuro.whenComplete((texto, erro) -> {
-            synchronized (this) {
-                ocupado = false;
-            }
-        });
-
-        return futuro;
-    }
-
-    // Faz o POST de verdade. Roda na thread de segundo plano.
-    private String chamar(String prompt, double temperatura, int maxTokens) {
+        ocupado = true;
         try {
             String corpo = "{"
                     + "\"model\":\"" + escapar(MODELO) + "\","
@@ -104,29 +80,33 @@ public class OllamaAI {
                     + "}}";
 
             HttpRequest requisicao = HttpRequest.newBuilder()
-                    .uri(URI.create(URL))
-                    .timeout(Duration.ofSeconds(TIMEOUT_SEGUNDOS))
+                    .uri(url)
+                    .timeout(timeout)
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(corpo))
                     .build();
 
-            HttpResponse<String> resposta = cliente.send(
-                    requisicao,
-                    HttpResponse.BodyHandlers.ofString()
-            );
-
-            if (resposta.statusCode() != 200) {
-                online = false;
-                return "";
-            }
-
-            online = true;
-            return pegarResponse(resposta.body());
-
-        } catch (Exception e) {
-            online = false;
-            return "";
+            var envio = cliente.sendAsync(requisicao, HttpResponse.BodyHandlers.ofString());
+            // O prazo também cobre um corpo que para de chegar após os cabeçalhos.
+            return envio.thenApply(resposta -> resposta.statusCode() == 200
+                            ? pegarResponse(resposta.body().strip()) : "")
+                    .orTimeout(timeout.toMillis(), TimeUnit.MILLISECONDS)
+                    .exceptionally(erro -> {
+                        envio.cancel(true);
+                        return "";
+                    })
+                    .thenApply(this::concluir)
+                    .copy();
+        } catch (RuntimeException erro) {
+            return CompletableFuture.completedFuture(concluir(""));
         }
+    }
+
+    private String concluir(String texto) {
+        String resposta = texto.strip();
+        online = !resposta.isEmpty();
+        ocupado = false;
+        return resposta.isEmpty() ? null : resposta;
     }
 
     // Escapa o texto para montar o JSON na mão
@@ -141,61 +121,54 @@ public class OllamaAI {
 
     // Pega o campo "response" do JSON sem biblioteca externa
     private String pegarResponse(String json) {
-        int chave = json.indexOf("\"response\"");
-
-        if (chave < 0) {
+        if (!json.startsWith("{") || !json.endsWith("}")) {
             return "";
         }
-
-        int doisPontos = json.indexOf(':', chave);
-
-        if (doisPontos < 0) {
+        var campo = CAMPO.matcher(json);
+        if (!campo.find()) {
             return "";
         }
-
-        int inicio = doisPontos + 1;
-
-        while (inicio < json.length() && Character.isWhitespace(json.charAt(inicio))) {
-            inicio++;
-        }
-
-        if (inicio >= json.length() || json.charAt(inicio) != '"') {
-            return "";
-        }
-
-        inicio++;
 
         StringBuilder resultado = new StringBuilder();
-        boolean escapado = false;
-
-        for (int i = inicio; i < json.length(); i++) {
+        for (int i = campo.end(); i < json.length(); i++) {
             char c = json.charAt(i);
-
-            if (escapado) {
-                if (c == 'n') {
-                    resultado.append('\n');
-                } else if (c == 'r') {
-                    resultado.append('\r');
-                } else if (c == 't') {
-                    resultado.append('\t');
-                } else if (c == '"') {
-                    resultado.append('"');
-                } else if (c == '\\') {
-                    resultado.append('\\');
-                } else {
-                    resultado.append(c);
+            if (c == '"') {
+                String resto = json.substring(i + 1).stripLeading();
+                if (resto.equals("}") || resto.startsWith(",")
+                        && resto.substring(1).stripLeading().startsWith("\"")) {
+                    return resultado.toString();
                 }
-
-                escapado = false;
-            } else if (c == '\\') {
-                escapado = true;
-            } else if (c == '"') {
-                return resultado.toString();
-            } else {
+                return "";
+            }
+            if (c < 32) {
+                return "";
+            }
+            if (c != '\\') {
                 resultado.append(c);
+                continue;
+            }
+
+            char escape = json.charAt(++i);
+            switch (escape) {
+                case '"', '\\', '/' -> resultado.append(escape);
+                case 'n' -> resultado.append('\n');
+                case 't' -> resultado.append('\t');
+                case 'r' -> resultado.append('\r');
+                case 'b' -> resultado.append('\b');
+                case 'f' -> resultado.append('\f');
+                case 'u' -> {
+                    if (i + 4 >= json.length()) {
+                        return "";
+                    }
+                    resultado.append((char) Integer.parseInt(json, i + 1, i + 5, 16));
+                    i += 4;
+                }
+                default -> {
+                    return "";
+                }
             }
         }
 
-        return resultado.toString();
+        return "";
     }
 }
