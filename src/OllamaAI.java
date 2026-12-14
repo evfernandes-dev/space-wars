@@ -103,7 +103,7 @@ public class OllamaAI {
     }
 
     private String concluir(String texto) {
-        String resposta = texto.strip();
+        String resposta = texto.replaceAll("\\p{Cc}+", " ").strip();
         online = !resposta.isEmpty();
         ocupado = false;
         return resposta.isEmpty() ? null : resposta;

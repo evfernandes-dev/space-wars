@@ -37,6 +37,7 @@ public class OllamaAITest {
             verificar(ia, "{\"response\":\"incompleta}", null);
             verificar(ia, "{\"response\":\"erro\\q\"}", null);
             verificar(ia, "{\"response\":\"olá\"}", "olá");
+            verificar(ia, "{\"response\":\"olá\\u001b\\tviajante\"}", "olá viajante");
             verificar(ia, LENTA, null);
             liberar.countDown();
             verificar(ia, "{\"response\":\"\\\"voltei\\\"\",\"done\":true}", "\"voltei\"");
