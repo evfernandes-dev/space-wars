@@ -725,10 +725,7 @@ public class Game {
                 nome + " já viu o seu fim."
         };
 
-        ollama.gerarAsync(prompt, 1.0, 60).thenAccept(frase -> {
-            mensagemIA = nome + ": "
-                    + (frase != null ? frase : reservas[random.nextInt(reservas.length)]);
-        });
+        falarComIA(prompt, 1.0, 60, nome + ": ", reservas);
     }
 
     // Pede uma dica ao copiloto com dados reais da partida
@@ -750,8 +747,12 @@ public class Game {
                 "Atire enquanto se move para não virar alvo fácil."
         };
 
-        ollama.gerarAsync(prompt, 0.9, 60).thenAccept(frase -> {
-            mensagemIA = "COPILOTO: "
+        falarComIA(prompt, 0.9, 60, "COPILOTO: ", reservas);
+    }
+
+    private void falarComIA(String prompt, double temperatura, int maxTokens, String prefixo, String[] reservas) {
+        ollama.gerarAsync(prompt, temperatura, maxTokens).thenAccept(frase -> {
+            mensagemIA = prefixo
                     + (frase != null ? frase : reservas[random.nextInt(reservas.length)]);
         });
     }
