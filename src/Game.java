@@ -514,13 +514,7 @@ public class Game {
     // Lê um número do JSON na mão: acha a chave e depois os dígitos
     private Integer lerNumero(String texto, String chave) {
 
-        int pos = texto.indexOf("\"" + chave + "\"");
-
-        if (pos < 0) {
-            return null;
-        }
-
-        int doisPontos = texto.indexOf(':', pos);
+        int doisPontos = depoisDosDoisPontos(texto, chave);
 
         if (doisPontos < 0) {
             return null;
@@ -558,13 +552,7 @@ public class Game {
     // Lê um texto entre aspas depois da chave (usado para o pensamento)
     private String lerTexto(String texto, String chave) {
 
-        int pos = texto.indexOf("\"" + chave + "\"");
-
-        if (pos < 0) {
-            return null;
-        }
-
-        int doisPontos = texto.indexOf(':', pos);
+        int doisPontos = depoisDosDoisPontos(texto, chave);
 
         if (doisPontos < 0) {
             return null;
@@ -589,6 +577,16 @@ public class Game {
         }
 
         return valor;
+    }
+
+    private int depoisDosDoisPontos(String texto, String chave) {
+        int pos = texto.indexOf("\"" + chave + "\"");
+
+        if (pos < 0) {
+            return -1;
+        }
+
+        return texto.indexOf(':', pos);
     }
 
     private int lerRajada(String texto) {
