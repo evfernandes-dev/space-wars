@@ -637,17 +637,8 @@ public class Game {
             if (inimigo.contem(player.getX(), player.getY())) {
                 inimigo.recuar();
 
-                if (!player.estaInvulneravel()) {
-                    player.perderVida();
-                    mensagem = inimigo.getNome() + " colidiu com você! Vidas: " + player.getVidas();
-
-                    pedirDicaCopiloto();
-
-                    if (player.getVidas() <= 0) {
-                        gameOver = true;
-                        mensagem = "GAME OVER";
-                        return;
-                    }
+                if (jogadorAtingido(inimigo.getNome() + " colidiu com você!")) {
+                    return;
                 }
             }
         }
@@ -660,20 +651,30 @@ public class Game {
             } else if (tiro.getX() == player.getX() && tiro.getY() == player.getY()) {
                 tiros.remove(i);
 
-                if (!player.estaInvulneravel()) {
-                    player.perderVida();
-                    mensagem = "Você foi atingido! Vidas: " + player.getVidas();
-
-                    pedirDicaCopiloto();
-
-                    if (player.getVidas() <= 0) {
-                        gameOver = true;
-                        mensagem = "GAME OVER";
-                        return;
-                    }
+                if (jogadorAtingido("Você foi atingido!")) {
+                    return;
                 }
             }
         }
+    }
+
+    private boolean jogadorAtingido(String motivo) {
+        if (player.estaInvulneravel()) {
+            return false;
+        }
+
+        player.perderVida();
+        mensagem = motivo + " Vidas: " + player.getVidas();
+
+        pedirDicaCopiloto();
+
+        if (player.getVidas() <= 0) {
+            gameOver = true;
+            mensagem = "GAME OVER";
+            return true;
+        }
+
+        return false;
     }
 
     // Tiro do jogador acertou alguém?
